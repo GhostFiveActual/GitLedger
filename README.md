@@ -1,63 +1,133 @@
+<div align="center">
+
 # GitLedger
 
-<p align="center">
-  <strong>Repository Governance, Lifecycle Management, and Portfolio Intelligence for GitHub</strong>
+### Repository Governance • Lifecycle Management • Portfolio Intelligence
+
+<p>
+  <strong>Audit • Archive • Govern • Retire</strong>
 </p>
 
-<p align="center">
-  Audit • Archive • Govern • Retire
+<br>
+
+<p>
+  GitLedger helps developers, engineering leaders, platform teams, and organizations
+  understand, organize, archive, and safely retire GitHub repositories.
 </p>
+
+<p>
+  Built for repository governance, portfolio cleanup, lifecycle management,
+  and long-term GitHub hygiene.
+</p>
+
+<br>
+
+<p>
+  <a href="#features"><strong>Features</strong></a> •
+  <a href="#installation"><strong>Installation</strong></a> •
+  <a href="#recommended-workflow"><strong>Workflow</strong></a> •
+  <a href="#roadmap"><strong>Roadmap</strong></a>
+</p>
+
+<br>
+
+![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Platform](https://img.shields.io/badge/platform-GitHub-black)
+![Linux](https://img.shields.io/badge/Linux-supported-success)
+![Windows](https://img.shields.io/badge/Windows-supported-success)
+![PowerShell](https://img.shields.io/badge/PowerShell-supported-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+</div>
 
 ---
 
 ## Overview
 
-GitLedger helps developers, engineering leaders, platform teams, and organizations understand, organize, archive, and retire GitHub repositories safely.
+GitLedger is a repository governance and lifecycle management toolkit for GitHub.
 
-Whether you're managing a handful of repositories or thousands, GitLedger provides visibility, governance, and lifecycle controls to maintain a healthy GitHub portfolio.
+As repositories accumulate over time through coursework, certifications, experiments, tutorials, proofs-of-concept, and legacy projects, it becomes increasingly difficult to determine what should remain active, what should be archived, and what should be retired.
 
-Rather than blindly deleting repositories, GitLedger encourages informed decisions through auditing, reporting, inventory generation, and archive-first workflows.
+GitLedger provides the visibility and tooling needed to make those decisions intentionally.
+
+Instead of asking:
+
+> What can I delete?
+
+GitLedger helps answer:
+
+> What should I preserve, archive, govern, and eventually retire?
 
 ---
 
 ## Why GitLedger?
 
-Over time, GitHub accounts accumulate:
+Most GitHub accounts eventually accumulate:
 
-* Coursework repositories
+* Course repositories
 * Certification projects
 * Tutorial code
-* Hackathon experiments
-* Forked repositories
+* Experiments
+* Forks
 * Proof-of-concept applications
 * Legacy projects
 * Abandoned prototypes
 
-Most developers eventually ask:
+Repository sprawl creates:
 
-> Which repositories should I keep, archive, or retire?
+* Portfolio clutter
+* Reduced discoverability
+* Maintenance overhead
+* Governance challenges
+* Increased technical debt
 
-GitLedger was created to answer that question.
+GitLedger helps restore visibility and control.
 
 ---
 
 ## Core Principles
 
-### Audit Before Action
+| Principle                 | Description                                                 |
+| ------------------------- | ----------------------------------------------------------- |
+| 🔍 Audit First            | Understand your repository landscape before making changes. |
+| 📊 Export Before Change   | Create a record before lifecycle operations.                |
+| 📦 Archive Before Delete  | Preserve history whenever possible.                         |
+| ✅ Verify Before Execution | Validate actions before making changes.                     |
 
-Understand your repository landscape before making changes.
+---
 
-### Export Before Change
+# Quick Start
 
-Always generate a record of your repositories before lifecycle operations.
+Audit repositories:
 
-### Archive Before Delete
+```bash
+gitledger audit --visibility public
+```
 
-Preserve history whenever possible.
+Export repository metadata:
 
-### Verify Before Execution
+```bash
+gitledger export \
+  --visibility public \
+  --report gitledger-report.csv
+```
 
-Use dry runs and validation before performing destructive actions.
+Generate archive candidates:
+
+```bash
+gitledger list \
+  --visibility public \
+  --file archive-candidates.txt \
+  --older-than-days 365
+```
+
+Preview changes:
+
+```bash
+gitledger archive \
+  --file archive-candidates.txt \
+  --dry-run
+```
 
 ---
 
@@ -71,7 +141,7 @@ Generate a complete inventory of repositories.
 gitledger audit
 ```
 
-Detailed view:
+Detailed inventory:
 
 ```bash
 gitledger audit --visibility public --show-repos
@@ -93,7 +163,7 @@ Fork Repositories: 3
 
 ---
 
-## CSV Reporting
+## Repository Reporting
 
 Export repository metadata for review and governance.
 
@@ -103,9 +173,9 @@ gitledger export \
   --report gitledger-report.csv
 ```
 
-Exported Fields:
+Exported fields:
 
-* Name
+* Repository Name
 * Owner
 * Visibility
 * Fork Status
@@ -115,9 +185,9 @@ Exported Fields:
 
 ---
 
-## Repository Inventory Generation
+## Repository Inventory Lists
 
-Generate reviewable repository lists.
+Generate reviewable repository inventories.
 
 ```bash
 gitledger list \
@@ -125,7 +195,7 @@ gitledger list \
   --file gitledger-repos.txt
 ```
 
-Filtered Example:
+Generate archive candidates:
 
 ```bash
 gitledger list \
@@ -170,9 +240,7 @@ gitledger unarchive \
 
 ## Delete Repositories
 
-> **Warning**
->
-> Deletion is permanent and may impact GitHub contribution history.
+⚠️ Deletion is permanent.
 
 Preview:
 
@@ -190,7 +258,7 @@ gitledger delete \
   --yes
 ```
 
-Deletion requires:
+Enable delete permissions:
 
 ```bash
 gh auth refresh -h github.com -s delete_repo
@@ -201,12 +269,6 @@ gh auth refresh -h github.com -s delete_repo
 ## Repository Protection Lists
 
 Protect repositories from archive and delete operations.
-
-Create:
-
-```text
-keep.txt
-```
 
 Example:
 
@@ -227,7 +289,7 @@ gitledger archive \
 
 ---
 
-## System Health Verification
+## Environment Validation
 
 Validate your environment before running lifecycle operations.
 
@@ -235,7 +297,7 @@ Validate your environment before running lifecycle operations.
 gitledger doctor
 ```
 
-Example Output:
+Example:
 
 ```text
 GitLedger Doctor
@@ -251,11 +313,11 @@ GitLedger Doctor
 
 ## Verify Repository State
 
+Verify repository status after lifecycle operations.
+
 ```bash
 gitledger verify
 ```
-
-Quickly confirm repository status after lifecycle operations.
 
 ---
 
@@ -337,13 +399,13 @@ Run:
 
 # Recommended Workflow
 
-Audit repositories:
+## 1. Audit
 
 ```bash
 gitledger audit --visibility public
 ```
 
-Export metadata:
+## 2. Export
 
 ```bash
 gitledger export \
@@ -351,7 +413,7 @@ gitledger export \
   --report gitledger-report.csv
 ```
 
-Generate archive candidates:
+## 3. Generate Candidates
 
 ```bash
 gitledger list \
@@ -362,13 +424,13 @@ gitledger list \
   --older-than-days 365
 ```
 
-Review candidates:
+## 4. Review
 
 ```bash
 nano archive-candidates.txt
 ```
 
-Preview actions:
+## 5. Preview
 
 ```bash
 gitledger archive \
@@ -376,7 +438,7 @@ gitledger archive \
   --dry-run
 ```
 
-Execute:
+## 6. Execute
 
 ```bash
 gitledger archive \
@@ -384,7 +446,7 @@ gitledger archive \
   --yes
 ```
 
-Verify:
+## 7. Verify
 
 ```bash
 gitledger verify
@@ -411,12 +473,14 @@ GitLedger intentionally promotes an archive-first workflow to reduce accidental 
 * Repository Health Scoring
 * Lifecycle Recommendations
 * Enhanced Reporting
+* Additional Filtering Options
 
 ## v1.2
 
 * Contribution Impact Analysis
 * Stale Repository Detection
 * Repository Ownership Reporting
+* Repository Risk Assessment
 
 ## v2.0
 
@@ -424,6 +488,7 @@ GitLedger intentionally promotes an archive-first workflow to reduce accidental 
 * Compliance Reporting
 * GitHub Actions Integration
 * Automated Lifecycle Policies
+* Repository Health Dashboards
 
 ---
 
@@ -455,7 +520,9 @@ MIT License
 
 # Author
 
-**Brandon Sutan**
+<div align="center">
+
+## Brandon Sutan
 
 Military Leader • Software Engineer • Systems Strategist
 
@@ -463,9 +530,14 @@ GitHub: https://github.com/GhostFiveActual
 
 LinkedIn: https://linkedin.com/in/brandonsutan
 
+</div>
+
 ---
 
-## GitLedger
+<div align="center">
+
+### GitLedger
 
 **Know your repositories before you manage them.**
 
+</div>
