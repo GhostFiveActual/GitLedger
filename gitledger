@@ -1,0 +1,402 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_NAME="GitLedger"
+VERSION="1.0.0"
+
+COMMAND="${1:-help}"
+shift || true
+
+OWNER=""
+VISIBILITY="public"
+OUTPUT_FILE="gitledger-repos.txt"
+REPORT_FILE="gitledger-report.csv"
+SKIP_FILE=""
+OLDER_THAN_DAYS=""
+NO_FORKS=false
+NO_ARCHIVED=false
+DRY_RUN=true
+YES=false
+SHOW_REPOS=false
+
+usage() {
+  cat <<EOF
+$APP_NAME v$VERSION
+
+Repository governance, auditing, lifecycle management, and portfolio intelligence for GitHub.
+
+Usage:
+  gitledger <command> [options]
+
+Commands:
+  audit       Audit repository inventory
+  export      Export repository metadata to CSV
+  list        Generate a reviewable repository list
+  archive     Archive repositories from a file
+  unarchive   Unarchive repositories from a file
+  delete      Delete repositories from a file
+  verify      Re-run audit after changes
+  doctor      Check required tools and authentication
+  version     Show version
+  help        Show help
+
+Options:
+  --owner OWNER
+  --visibility public|private|internal
+  --file FILE
+  --report FILE
+  --skip-file FILE
+  --older-than-days DAYS
+  --no-forks
+  --no-archived
+  --show-repos
+  --dry-run
+  --yes
+
+Examples:
+  gitledger doctor
+  gitledger audit --visibility public --show-repos
+  gitledger export --visibility public --report gitledger-report.csv
+  gitledger list --visibility public --file archive-candidates.txt --no-forks --no-archived
+  gitledger archive --file archive-candidates.txt --dry-run
+  gitledger archive --file archive-candidates.txt --yes
+  gitledger delete --file delete-candidates.txt --dry-run
+  gitledger delete --file delete-candidates.txt --yes
+EOF
+}
+
+require_tools() {
+  command -v gh >/dev/null 2>&1 || {
+    echo "Error: GitHub CLI 'gh' is required."
+    exit 1
+  }
+
+  command -v jq >/dev/null 2>&1 || {
+    echo "Error: jq is required."
+    exit 1
+  }
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --owner)
+        OWNER="${2:-}"
+        shift 2
+        ;;
+      --visibility|--visiblity)
+        VISIBILITY="${2:-}"
+        shift 2
+        ;;
+      --file)
+        OUTPUT_FILE="${2:-}"
+        shift 2
+        ;;
+      --report)
+        REPORT_FILE="${2:-}"
+        shift 2
+        ;;
+      --skip-file)
+        SKIP_FILE="${2:-}"
+        shift 2
+        ;;
+      --older-than-days)
+        OLDER_THAN_DAYS="${2:-}"
+        shift 2
+        ;;
+      --no-forks)
+        NO_FORKS=true
+        shift
+        ;;
+      --no-archived)
+        NO_ARCHIVED=true
+        shift
+        ;;
+      --show-repos)
+        SHOW_REPOS=true
+        shift
+        ;;
+      --dry-run)
+        DRY_RUN=true
+        shift
+        ;;
+      --yes)
+        YES=true
+        DRY_RUN=false
+        shift
+        ;;
+      *)
+        echo "Unknown option: $1"
+        usage
+        exit 1
+        ;;
+    esac
+  done
+}
+
+validate_visibility() {
+  case "$VISIBILITY" in
+    public|private|internal) ;;
+    *)
+      echo "Error: --visibility must be public, private, or internal."
+      exit 1
+      ;;
+  esac
+}
+
+repo_owner_arg() {
+  if [[ -n "$OWNER" ]]; then
+    echo "$OWNER"
+  fi
+}
+
+fetch_repos_json() {
+  local owner_arg
+  owner_arg="$(repo_owner_arg)"
+
+  if [[ -n "$owner_arg" ]]; then
+    gh repo list "$owner_arg" \
+      --visibility "$VISIBILITY" \
+      --limit 9999 \
+      --json name,nameWithOwner,isFork,isArchived,updatedAt,visibility,url
+  else
+    gh repo list \
+      --visibility "$VISIBILITY" \
+      --limit 9999 \
+      --json name,nameWithOwner,isFork,isArchived,updatedAt,visibility,url
+  fi
+}
+
+filter_repos() {
+  local jq_filter='.'
+
+  if [[ "$NO_FORKS" == true ]]; then
+    jq_filter="$jq_filter | map(select(.isFork == false))"
+  fi
+
+  if [[ "$NO_ARCHIVED" == true ]]; then
+    jq_filter="$jq_filter | map(select(.isArchived == false))"
+  fi
+
+  if [[ -n "$OLDER_THAN_DAYS" ]]; then
+    local cutoff
+    cutoff="$(date -u -d "$OLDER_THAN_DAYS days ago" +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u -v-"$OLDER_THAN_DAYS"d +"%Y-%m-%dT%H:%M:%SZ")"
+    jq_filter="$jq_filter | map(select(.updatedAt < \"$cutoff\"))"
+  fi
+
+  jq "$jq_filter"
+}
+
+is_skipped() {
+  local repo="$1"
+
+  if [[ -z "$SKIP_FILE" || ! -f "$SKIP_FILE" ]]; then
+    return 1
+  fi
+
+  local repo_short
+  repo_short="$(basename "$repo")"
+
+  grep -Fxq "$repo" "$SKIP_FILE" || grep -Fxq "$repo_short" "$SKIP_FILE"
+}
+
+normalize_repo_name() {
+  local repo="$1"
+
+  if [[ "$repo" == */* ]]; then
+    echo "$repo"
+  elif [[ -n "$OWNER" ]]; then
+    echo "$OWNER/$repo"
+  else
+    echo "$repo"
+  fi
+}
+
+audit_repos() {
+  local json
+  json="$(fetch_repos_json | filter_repos)"
+
+  echo "$APP_NAME Repository Audit"
+  echo "=========================="
+  [[ -n "$OWNER" ]] && echo "Owner: $OWNER"
+  echo "Visibility: $VISIBILITY"
+  echo
+
+  echo "$json" | jq -r '
+    "Total Repositories: " + (length|tostring),
+    "Active Repositories: " + ([.[] | select(.isArchived == false)] | length | tostring),
+    "Archived Repositories: " + ([.[] | select(.isArchived == true)] | length | tostring),
+    "Fork Repositories: " + ([.[] | select(.isFork == true)] | length | tostring)
+  '
+
+  if [[ "$SHOW_REPOS" == true ]]; then
+    echo
+    echo "Repositories"
+    echo "------------"
+    echo "$json" | jq -r '.[] | "- " + .nameWithOwner + " [" + .visibility + "]" + (if .isArchived then " archived" else "" end) + (if .isFork then " fork" else "" end)'
+  fi
+}
+
+export_repos() {
+  local json
+  json="$(fetch_repos_json | filter_repos)"
+
+  {
+    echo "name,nameWithOwner,visibility,isFork,isArchived,updatedAt,url"
+    echo "$json" | jq -r '.[] | [
+      .name,
+      .nameWithOwner,
+      .visibility,
+      .isFork,
+      .isArchived,
+      .updatedAt,
+      .url
+    ] | @csv'
+  } > "$REPORT_FILE"
+
+  echo "$APP_NAME CSV report created: $REPORT_FILE"
+}
+
+list_repos() {
+  local json
+  json="$(fetch_repos_json | filter_repos)"
+
+  echo "$json" | jq -r '.[].nameWithOwner' > "$OUTPUT_FILE"
+
+  echo "$APP_NAME repository list created: $OUTPUT_FILE"
+  echo "Review before making changes:"
+  echo "  nano $OUTPUT_FILE"
+}
+
+run_repo_action() {
+  local action="$1"
+  local repo_file="$OUTPUT_FILE"
+
+  if [[ ! -f "$repo_file" ]]; then
+    echo "Error: Repository list file not found: $repo_file"
+    exit 1
+  fi
+
+  if [[ "$DRY_RUN" == true ]]; then
+    echo "DRY RUN enabled. No changes will be made."
+  elif [[ "$YES" != true ]]; then
+    echo "Error: lifecycle actions require --yes."
+    exit 1
+  fi
+
+  while IFS= read -r repo || [[ -n "$repo" ]]; do
+    [[ -z "$repo" ]] && continue
+    [[ "$repo" =~ ^# ]] && continue
+
+    local normalized
+    normalized="$(normalize_repo_name "$repo")"
+
+    if is_skipped "$normalized"; then
+      echo "Skipping protected repository: $normalized"
+      continue
+    fi
+
+    if [[ "$DRY_RUN" == true ]]; then
+      echo "[DRY RUN] Would $action repository: $normalized"
+      continue
+    fi
+
+    case "$action" in
+      archive)
+        gh repo archive "$normalized" --yes
+        ;;
+      unarchive)
+        gh repo unarchive "$normalized" --yes
+        ;;
+      delete)
+        gh repo delete "$normalized" --yes
+        ;;
+      *)
+        echo "Invalid action: $action"
+        exit 1
+        ;;
+    esac
+
+    echo "Completed $action: $normalized"
+  done < "$repo_file"
+}
+
+doctor() {
+  echo "$APP_NAME Doctor"
+  echo "=============="
+
+  if command -v gh >/dev/null 2>&1; then
+    echo "✓ GitHub CLI installed: $(gh --version | head -n 1)"
+  else
+    echo "✗ GitHub CLI missing"
+  fi
+
+  if command -v jq >/dev/null 2>&1; then
+    echo "✓ jq installed: $(jq --version)"
+  else
+    echo "✗ jq missing"
+  fi
+
+  if command -v git >/dev/null 2>&1; then
+    echo "✓ git installed: $(git --version)"
+  else
+    echo "✗ git missing"
+  fi
+
+  if gh auth status >/dev/null 2>&1; then
+    echo "✓ GitHub authentication active"
+  else
+    echo "✗ GitHub authentication not active"
+  fi
+
+  echo
+  echo "For delete support, run:"
+  echo "  gh auth refresh -h github.com -s delete_repo"
+}
+
+case "$COMMAND" in
+  help|--help|-h)
+    usage
+    exit 0
+    ;;
+  version|--version|-v)
+    echo "$APP_NAME v$VERSION"
+    exit 0
+    ;;
+esac
+
+require_tools
+parse_args "$@"
+validate_visibility
+
+case "$COMMAND" in
+  audit)
+    audit_repos
+    ;;
+  export)
+    export_repos
+    ;;
+  list)
+    list_repos
+    ;;
+  archive)
+    run_repo_action archive
+    ;;
+  unarchive)
+    run_repo_action unarchive
+    ;;
+  delete)
+    run_repo_action delete
+    ;;
+  verify)
+    audit_repos
+    ;;
+  doctor)
+    doctor
+    ;;
+  *)
+    echo "Unknown command: $COMMAND"
+    usage
+    exit 1
+    ;;
+esac
