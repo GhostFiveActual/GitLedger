@@ -1,11 +1,17 @@
-gitledger-repos.txt
-gitledger-report.csv
-archive-candidates.txt
-delete-candidates.txt
-keep.txt
-archive-test.txt
-delete-test.txt
+# GitLedger generated files
+
+.gitledger-cache/
+gitledger-reports/
+
+*.csv
 *.log
+
+# IDE
+
+.vscode/
+.idea/
+
+# OS
+
 .DS_Store
 Thumbs.db
-.idea/
