@@ -2,36 +2,27 @@
 
 # GitLedger
 
-### Repository Governance • Lifecycle Management • Portfolio Intelligence
+### GitHub Portfolio Intelligence • Repository Review • Lifecycle Management
 
 <p>
-  <strong>Audit • Archive • Govern • Retire</strong>
+  <strong>Review • Select • Archive • Unarchive • Export • Retire Safely</strong>
 </p>
 
 <br>
 
 <p>
-  GitLedger helps developers, engineering leaders, platform teams, and organizations
-  understand, organize, archive, and safely retire GitHub repositories.
+  GitLedger helps developers and small teams understand, organize, archive,
+  unarchive, export, and safely retire GitHub repositories.
 </p>
 
 <p>
-  Built for repository governance, portfolio cleanup, lifecycle management,
+  Built for portfolio cleanup, repository lifecycle management,
   and long-term GitHub hygiene.
 </p>
 
 <br>
 
-<p>
-  <a href="#features"><strong>Features</strong></a> •
-  <a href="#installation"><strong>Installation</strong></a> •
-  <a href="#recommended-workflow"><strong>Workflow</strong></a> •
-  <a href="#roadmap"><strong>Roadmap</strong></a>
-</p>
-
-<br>
-
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-2.0.0-blue)
 ![Platform](https://img.shields.io/badge/platform-GitHub-black)
 ![Linux](https://img.shields.io/badge/Linux-supported-success)
 ![Windows](https://img.shields.io/badge/Windows-supported-success)
@@ -44,481 +35,399 @@
 
 ## Overview
 
-GitLedger is a repository governance and lifecycle management toolkit for GitHub.
+GitLedger is a GitHub portfolio intelligence and repository lifecycle tool.
 
-As repositories accumulate over time through coursework, certifications, experiments, tutorials, proofs-of-concept, and legacy projects, it becomes increasingly difficult to determine what should remain active, what should be archived, and what should be retired.
+Over time, GitHub accounts collect coursework, tutorials, experiments, certification projects, forks, prototypes, private applications, and legacy repositories. GitLedger gives you a clear summary of your repository portfolio and a simple review workflow for deciding what to keep, archive, unarchive, export, or delete.
 
-GitLedger provides the visibility and tooling needed to make those decisions intentionally.
-
-Instead of asking:
-
-> What can I delete?
-
-GitLedger helps answer:
-
-> What should I preserve, archive, govern, and eventually retire?
+GitLedger v2 focuses on a clean interactive workflow instead of long command chains or manually managed repository list files.
 
 ---
 
-## Why GitLedger?
+## What GitLedger Helps You Answer
 
-Most GitHub accounts eventually accumulate:
-
-* Course repositories
-* Certification projects
-* Tutorial code
-* Experiments
-* Forks
-* Proof-of-concept applications
-* Legacy projects
-* Abandoned prototypes
-
-Repository sprawl creates:
-
-* Portfolio clutter
-* Reduced discoverability
-* Maintenance overhead
-* Governance challenges
-* Increased technical debt
-
-GitLedger helps restore visibility and control.
+- How many public and private repositories do I have?
+- Which repositories are active, stale, or dormant?
+- Which repositories may be archive candidates?
+- Which repositories should be reviewed before deletion?
+- Which repositories are currently archived?
+- Which repositories should I select for archive, unarchive, delete, or export?
 
 ---
 
 ## Core Principles
 
-| Principle                 | Description                                                 |
-| ------------------------- | ----------------------------------------------------------- |
-| 🔍 Audit First            | Understand your repository landscape before making changes. |
-| 📊 Export Before Change   | Create a record before lifecycle operations.                |
-| 📦 Archive Before Delete  | Preserve history whenever possible.                         |
-| ✅ Verify Before Execution | Validate actions before making changes.                     |
+| Principle | Description |
+| --- | --- |
+| Audit first | Understand your repository portfolio before making changes. |
+| Select intentionally | Use review mode to choose exactly which repositories to manage. |
+| Archive before delete | Preserve history whenever possible. |
+| Export before major cleanup | Keep a report before lifecycle operations. |
+| Delete cautiously | Deletion is permanent and requires explicit confirmation. |
 
 ---
 
-# Quick Start
+## Features
 
-Audit repositories:
+### Portfolio Summary
 
-```bash
-gitledger audit --visibility public
-```
-
-Export repository metadata:
-
-```bash
-gitledger export \
-  --visibility public \
-  --report gitledger-report.csv
-```
-
-Generate archive candidates:
-
-```bash
-gitledger list \
-  --visibility public \
-  --file archive-candidates.txt \
-  --older-than-days 365
-```
-
-Preview changes:
-
-```bash
-gitledger archive \
-  --file archive-candidates.txt \
-  --dry-run
-```
-
----
-
-# Features
-
-## Repository Auditing
-
-Generate a complete inventory of repositories.
-
-```bash
-gitledger audit
-```
-
-Detailed inventory:
-
-```bash
-gitledger audit --visibility public --show-repos
-```
-
-Example Output:
+View high-level repository metrics without printing every repository.
 
 ```text
-GitLedger Repository Audit
-==========================
+Portfolio Summary
+────────────────────────────────────
+GitHub Account       : GhostFiveActual
+Total Repositories  : 42
+Public Repositories : 28
+Private Repositories: 14
+Archived Repos      : 6
+Forks               : 3
 
-Visibility: public
+Activity
+────────────────────────────────────
+Active   < 90 days   : 18
+Inactive 90-180 days : 7
+Stale    180-365 days: 9
+Dormant  365+ days   : 8
 
-Total Repositories: 42
-Active Repositories: 37
-Archived Repositories: 5
-Fork Repositories: 3
+Recommendations
+────────────────────────────────────
+Archive Candidates  : 5
+Delete Review       : 2
 ```
 
----
+### Review / Select
 
-## Repository Reporting
-
-Export repository metadata for review and governance.
-
-```bash
-gitledger export \
-  --visibility public \
-  --report gitledger-report.csv
-```
-
-Exported fields:
-
-* Repository Name
-* Owner
-* Visibility
-* Fork Status
-* Archive Status
-* Last Updated
-* Repository URL
-
----
-
-## Repository Inventory Lists
-
-Generate reviewable repository inventories.
-
-```bash
-gitledger list \
-  --visibility public \
-  --file gitledger-repos.txt
-```
-
-Generate archive candidates:
-
-```bash
-gitledger list \
-  --visibility public \
-  --file archive-candidates.txt \
-  --no-forks \
-  --no-archived \
-  --older-than-days 365
-```
-
----
-
-## Archive Repositories
-
-Preview:
-
-```bash
-gitledger archive \
-  --file archive-candidates.txt \
-  --dry-run
-```
-
-Execute:
-
-```bash
-gitledger archive \
-  --file archive-candidates.txt \
-  --yes
-```
-
----
-
-## Unarchive Repositories
-
-```bash
-gitledger unarchive \
-  --file archived-repositories.txt \
-  --yes
-```
-
----
-
-## Delete Repositories
-
-⚠️ Deletion is permanent.
-
-Preview:
-
-```bash
-gitledger delete \
-  --file delete-candidates.txt \
-  --dry-run
-```
-
-Execute:
-
-```bash
-gitledger delete \
-  --file delete-candidates.txt \
-  --yes
-```
-
-Enable delete permissions:
-
-```bash
-gh auth refresh -h github.com -s delete_repo
-```
-
----
-
-## Repository Protection Lists
-
-Protect repositories from archive and delete operations.
-
-Example:
+Review repositories in pages and toggle selection with simple number input.
 
 ```text
-GitLedger
-portfolio-site
-important-project
+Review Repositories
+────────────────────────────────────
+Showing: all | Page 1 of 4 | Selected: 2
+
+ 1) [ ] owner/project-a       public      12d  KEEP
+ 2) [✓] owner/old-demo        public     690d  ARCHIVE
+ 3) [ ] owner/private-app     private     44d  KEEP
 ```
 
-Usage:
-
-```bash
-gitledger archive \
-  --file archive-candidates.txt \
-  --skip-file keep.txt \
-  --yes
-```
-
----
-
-## Environment Validation
-
-Validate your environment before running lifecycle operations.
-
-```bash
-gitledger doctor
-```
-
-Example:
+Available actions in review mode:
 
 ```text
-GitLedger Doctor
-==============
-
-✓ GitHub CLI installed
-✓ jq installed
-✓ git installed
-✓ GitHub authentication active
+1 3 7  Toggle selection
+A      Select all on page
+N      Next page
+P      Previous page
+C      Clear selected
+B      Back
 ```
+
+### Archive Selected
+
+Archive selected repositories without deleting history.
+
+### Unarchive Selected
+
+Select archived repositories from review mode and restore them.
+
+### Delete Selected
+
+Deletion requires strong confirmation.
+
+GitLedger warns that deleting a repository permanently removes:
+
+- Git history
+- Issues
+- Pull requests
+- GitHub Actions history
+- Releases
+- Wiki content
+- Repository activity
+
+### Export Reports
+
+Export repository data to CSV.
+
+Supported exports:
+
+- Full portfolio
+- Public repositories
+- Private repositories
+- Archived repositories
+- Selected repository list
+
+CSV fields:
+
+- name
+- visibility
+- fork
+- archived
+- last_activity_days
+- updated_at
+- url
+- recommendation
+
+Boolean fields export as `Yes` or `No`.
 
 ---
 
-## Verify Repository State
+## Requirements
 
-Verify repository status after lifecycle operations.
+### Linux
 
-```bash
-gitledger verify
-```
+- GitHub CLI
+- jq
+- git recommended
+
+### Windows
+
+- PowerShell 7+
+- GitHub CLI
+- git recommended
+
+> The PowerShell version does not require jq.
 
 ---
 
-# Installation
+## Installation
 
-## Linux
+### Linux
 
-### Fedora
+Install dependencies.
+
+#### Fedora
 
 ```bash
 sudo dnf install gh jq git
 ```
 
-### Ubuntu / Debian
+#### Ubuntu / Debian
 
 ```bash
 sudo apt update
 sudo apt install gh jq git
 ```
 
-Authenticate GitHub:
+Authenticate GitHub.
 
 ```bash
 gh auth login
 ```
 
-Enable repository deletion support:
-
-```bash
-gh auth refresh -h github.com -s delete_repo
-```
-
-Install GitLedger:
+Install GitLedger.
 
 ```bash
 chmod +x gitledger
-
 sudo cp gitledger /usr/local/bin/gitledger
-
-sudo chmod +x /usr/local/bin/gitledger
 ```
 
-Verify installation:
+Run GitLedger.
 
 ```bash
-gitledger version
+gitledger
 ```
 
 ---
 
-## Windows
+### Windows
 
-Requirements:
+Install:
 
-* PowerShell 7+
-* GitHub CLI
-* Git
-* jq
+- PowerShell 7+
+- GitHub CLI
+- Git
 
-Enable script execution:
+Authenticate GitHub.
+
+```powershell
+gh auth login
+```
+
+Enable script execution if needed.
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-Authenticate:
+Run GitLedger.
 
 ```powershell
-gh auth login
-```
-
-Run:
-
-```powershell
-.\GitLedger.ps1 doctor
+.\GitLedger.ps1
 ```
 
 ---
 
-# Recommended Workflow
+## Delete Permission
 
-## 1. Audit
+GitHub requires an additional OAuth scope for repository deletion.
+
+Enable delete support with:
 
 ```bash
-gitledger audit --visibility public
+gh auth refresh -h github.com -s delete_repo
 ```
 
-## 2. Export
+PowerShell:
 
-```bash
-gitledger export \
-  --visibility public \
-  --report gitledger-report.csv
-```
-
-## 3. Generate Candidates
-
-```bash
-gitledger list \
-  --visibility public \
-  --file archive-candidates.txt \
-  --no-forks \
-  --no-archived \
-  --older-than-days 365
-```
-
-## 4. Review
-
-```bash
-nano archive-candidates.txt
-```
-
-## 5. Preview
-
-```bash
-gitledger archive \
-  --file archive-candidates.txt \
-  --dry-run
-```
-
-## 6. Execute
-
-```bash
-gitledger archive \
-  --file archive-candidates.txt \
-  --yes
-```
-
-## 7. Verify
-
-```bash
-gitledger verify
+```powershell
+gh auth refresh -h github.com -s delete_repo
 ```
 
 ---
 
-# Contribution History Considerations
+## Usage
+
+### Linux / macOS
+
+```bash
+gitledger
+```
+
+### Windows PowerShell
+
+```powershell
+.\GitLedger.ps1
+```
+
+### Main Menu
+
+```text
+1. Summary
+2. Review / Select
+3. Archive Selected
+4. Unarchive Selected
+5. Delete Selected
+6. Export
+7. View Selected
+8. Clear Selected
+9. Exit
+```
+
+---
+
+## Recommended Workflow
+
+### 1. Start GitLedger
+
+```bash
+gitledger
+```
+
+or:
+
+```powershell
+.\GitLedger.ps1
+```
+
+### 2. Review the Portfolio Summary
+
+Use Summary to understand repository counts, activity age, archived repositories, forks, and recommendations.
+
+### 3. Review and Select Repositories
+
+Choose Review / Select.
+
+Pick a scope:
+
+```text
+1. All
+2. Public
+3. Private
+4. Archived
+```
+
+Toggle repositories by number.
+
+```text
+1 2 5
+```
+
+### 4. Export Before Cleanup
+
+Create a full portfolio report before changes.
+
+### 5. Archive First
+
+Archive repositories you may want to preserve but stop maintaining.
+
+### 6. Unarchive When Needed
+
+Choose Archived in Review / Select, select repositories, then run Unarchive Selected.
+
+### 7. Delete Only After Review
+
+Use Delete Selected only for repositories you are sure should be permanently removed.
+
+---
+
+## Archive vs Delete
+
+### Archive when:
+
+- The repository has historical value.
+- The project is complete but no longer maintained.
+- You may want to reference it later.
+- You want to preserve issues, pull requests, and history.
+
+### Delete when:
+
+- The repository is temporary.
+- The repository has no portfolio value.
+- The repository contains duplicated or disposable code.
+- You are certain you do not need the history.
+
+---
+
+## Contribution History Considerations
 
 Deleting repositories can affect contribution activity displayed on your GitHub profile.
 
-If preserving contribution history is important:
-
-> Archive repositories instead of deleting them.
-
-GitLedger intentionally promotes an archive-first workflow to reduce accidental loss of historical work.
+If preserving contribution history is important, archive repositories instead of deleting them.
 
 ---
 
-# Roadmap
+## File Output
 
-## v1.1
+GitLedger creates reports in:
 
-* Repository Health Scoring
-* Lifecycle Recommendations
-* Enhanced Reporting
-* Additional Filtering Options
+```text
+gitledger-reports/
+```
 
-## v1.2
+GitLedger stores temporary selected repositories in:
 
-* Contribution Impact Analysis
-* Stale Repository Detection
-* Repository Ownership Reporting
-* Repository Risk Assessment
+```text
+.gitledger-cache/
+```
 
-## v2.0
-
-* Organization Governance
-* Compliance Reporting
-* GitHub Actions Integration
-* Automated Lifecycle Policies
-* Repository Health Dashboards
+You can safely clear selected repositories from the main menu.
 
 ---
 
-# Use Cases
+## Roadmap
 
-### Individual Developers
+### v2.x
 
-Clean up years of accumulated repositories.
+- Dependency health scanning
+- Security health scanning
+- Repository README quality scoring
+- Repository topic and description checks
+- Portfolio readiness scoring
 
-### Engineering Managers
+### v3.x
 
-Understand repository ownership and lifecycle status.
-
-### Platform Engineering Teams
-
-Govern large repository ecosystems.
-
-### CTOs & CIOs
-
-Reduce repository debt and improve portfolio visibility.
+- Pull request based dependency update workflow
+- GitHub Actions integration
+- Advanced repository health dashboards
+- Organization governance features
 
 ---
 
-# License
+## License
 
 MIT License
 
 ---
 
-# Author
+## Author
 
 <div align="center">
 

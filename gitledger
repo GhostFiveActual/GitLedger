@@ -2,401 +2,518 @@
 set -euo pipefail
 
 APP_NAME="GitLedger"
-VERSION="1.0.0"
+VERSION="2.0.0"
 
-COMMAND="${1:-help}"
-shift || true
+REPORT_DIR="gitledger-reports"
+CACHE_DIR=".gitledger-cache"
+SELECTION_FILE="$CACHE_DIR/selected-repos.txt"
+PAGE_SIZE=10
 
-OWNER=""
-VISIBILITY="public"
-OUTPUT_FILE="gitledger-repos.txt"
-REPORT_FILE="gitledger-report.csv"
-SKIP_FILE=""
-OLDER_THAN_DAYS=""
-NO_FORKS=false
-NO_ARCHIVED=false
-DRY_RUN=true
-YES=false
-SHOW_REPOS=false
+ensure_dirs() {
+  mkdir -p "$REPORT_DIR" "$CACHE_DIR"
+  touch "$SELECTION_FILE"
+}
 
-usage() {
-  cat <<EOF
-$APP_NAME v$VERSION
-
-Repository governance, auditing, lifecycle management, and portfolio intelligence for GitHub.
-
-Usage:
-  gitledger <command> [options]
-
-Commands:
-  audit       Audit repository inventory
-  export      Export repository metadata to CSV
-  list        Generate a reviewable repository list
-  archive     Archive repositories from a file
-  unarchive   Unarchive repositories from a file
-  delete      Delete repositories from a file
-  verify      Re-run audit after changes
-  doctor      Check required tools and authentication
-  version     Show version
-  help        Show help
-
-Options:
-  --owner OWNER
-  --visibility public|private|internal
-  --file FILE
-  --report FILE
-  --skip-file FILE
-  --older-than-days DAYS
-  --no-forks
-  --no-archived
-  --show-repos
-  --dry-run
-  --yes
-
-Examples:
-  gitledger doctor
-  gitledger audit --visibility public --show-repos
-  gitledger export --visibility public --report gitledger-report.csv
-  gitledger list --visibility public --file archive-candidates.txt --no-forks --no-archived
-  gitledger archive --file archive-candidates.txt --dry-run
-  gitledger archive --file archive-candidates.txt --yes
-  gitledger delete --file delete-candidates.txt --dry-run
-  gitledger delete --file delete-candidates.txt --yes
+banner() {
+cat <<'EOF'
+╔════════════════════════════════════╗
+║             GitLedger             ║
+║     GitHub Portfolio Intelligence ║
+║        Brandon Sutan © 2026       ║
+╚════════════════════════════════════╝
 EOF
+echo
+echo "$APP_NAME v$VERSION"
+echo
 }
 
 require_tools() {
-  command -v gh >/dev/null 2>&1 || {
-    echo "Error: GitHub CLI 'gh' is required."
-    exit 1
-  }
-
-  command -v jq >/dev/null 2>&1 || {
-    echo "Error: jq is required."
-    exit 1
-  }
+  command -v gh >/dev/null || { echo "Missing: gh"; exit 1; }
+  command -v jq >/dev/null || { echo "Missing: jq"; exit 1; }
+  gh auth status >/dev/null 2>&1 || { echo "Run: gh auth login"; exit 1; }
 }
 
-parse_args() {
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --owner)
-        OWNER="${2:-}"
-        shift 2
+account_name() {
+  gh api user --jq '.login'
+}
+
+choose_scope() {
+  local choice
+
+  echo >&2
+  echo "Show repos:" >&2
+  echo "1. All" >&2
+  echo "2. Public" >&2
+  echo "3. Private" >&2
+  echo "4. Archived" >&2
+  echo >&2
+  read -rp "Selection [1]: " choice >&2
+
+  case "${choice,,}" in
+    2|public) echo "public" ;;
+    3|private) echo "private" ;;
+    4|archived) echo "archived" ;;
+    *) echo "all" ;;
+  esac
+}
+
+fetch_repos() {
+  local scope="${1:-all}"
+  local owner
+  owner="$(account_name)"
+
+  case "$scope" in
+    public)
+      gh repo list "$owner" --visibility public --limit 9999 \
+        --json nameWithOwner,isFork,isArchived,updatedAt,visibility,url |
+        jq 'sort_by(.updatedAt) | reverse'
+      ;;
+    private)
+      gh repo list "$owner" --visibility private --limit 9999 \
+        --json nameWithOwner,isFork,isArchived,updatedAt,visibility,url |
+        jq 'sort_by(.updatedAt) | reverse'
+      ;;
+    archived)
+      jq -s 'add | map(select(.isArchived == true)) | sort_by(.updatedAt) | reverse' \
+        <(gh repo list "$owner" --visibility public --limit 9999 --json nameWithOwner,isFork,isArchived,updatedAt,visibility,url) \
+        <(gh repo list "$owner" --visibility private --limit 9999 --json nameWithOwner,isFork,isArchived,updatedAt,visibility,url)
+      ;;
+    *)
+      jq -s 'add | sort_by(.updatedAt) | reverse' \
+        <(gh repo list "$owner" --visibility public --limit 9999 --json nameWithOwner,isFork,isArchived,updatedAt,visibility,url) \
+        <(gh repo list "$owner" --visibility private --limit 9999 --json nameWithOwner,isFork,isArchived,updatedAt,visibility,url)
+      ;;
+  esac
+}
+
+days_old() {
+  local updated="$1"
+  local now updated_epoch
+  now="$(date -u +%s)"
+  updated_epoch="$(date -u -d "$updated" +%s 2>/dev/null || echo "$now")"
+  echo $(( (now - updated_epoch) / 86400 ))
+}
+
+yes_no() {
+  [[ "$1" == "true" ]] && echo "Yes" || echo "No"
+}
+
+recommendation() {
+  local archived="$1"
+  local fork="$2"
+  local days="$3"
+
+  if [[ "$archived" == "true" ]]; then
+    echo "ARCHIVED"
+  elif [[ "$fork" == "true" && "$days" -ge 180 ]]; then
+    echo "DELETE REVIEW"
+  elif [[ "$days" -ge 365 ]]; then
+    echo "ARCHIVE"
+  elif [[ "$days" -ge 180 ]]; then
+    echo "REVIEW"
+  else
+    echo "KEEP"
+  fi
+}
+
+selected_count() {
+  ensure_dirs
+  awk 'NF {c++} END {print c+0}' "$SELECTION_FILE"
+}
+
+clear_selection() {
+  ensure_dirs
+  : > "$SELECTION_FILE"
+}
+
+add_selection() {
+  ensure_dirs
+  local repo="$1"
+  grep -Fxq "$repo" "$SELECTION_FILE" || echo "$repo" >> "$SELECTION_FILE"
+}
+
+remove_selection() {
+  ensure_dirs
+  local repo="$1"
+
+  grep -Fxv "$repo" "$SELECTION_FILE" > "$SELECTION_FILE.tmp" || true
+  mv "$SELECTION_FILE.tmp" "$SELECTION_FILE"
+}
+
+show_selection() {
+  ensure_dirs
+  echo
+  echo "Selected Repositories"
+  echo "────────────────────────────────────"
+
+  if [[ ! -s "$SELECTION_FILE" ]]; then
+    echo "None selected."
+  else
+    nl -w1 -s'. ' "$SELECTION_FILE"
+  fi
+}
+
+summary() {
+  local json total public private archived forks
+  local active=0 inactive=0 stale=0 dormant=0 archive_count=0 delete_count=0
+
+  json="$(fetch_repos all)"
+
+  total="$(jq 'length' <<< "$json")"
+  public="$(jq '[.[] | select(.visibility=="PUBLIC")] | length' <<< "$json")"
+  private="$(jq '[.[] | select(.visibility=="PRIVATE")] | length' <<< "$json")"
+  archived="$(jq '[.[] | select(.isArchived==true)] | length' <<< "$json")"
+  forks="$(jq '[.[] | select(.isFork==true)] | length' <<< "$json")"
+
+  while IFS=$'\t' read -r archived_flag fork updated; do
+    local days rec
+    days="$(days_old "$updated")"
+    rec="$(recommendation "$archived_flag" "$fork" "$days")"
+
+    if (( days < 90 )); then active=$((active+1))
+    elif (( days < 180 )); then inactive=$((inactive+1))
+    elif (( days < 365 )); then stale=$((stale+1))
+    else dormant=$((dormant+1))
+    fi
+
+    [[ "$rec" == "ARCHIVE" ]] && archive_count=$((archive_count+1))
+    [[ "$rec" == "DELETE REVIEW" ]] && delete_count=$((delete_count+1))
+  done < <(jq -r '.[] | [.isArchived,.isFork,.updatedAt] | @tsv' <<< "$json")
+
+  echo
+  echo "Portfolio Summary"
+  echo "────────────────────────────────────"
+  echo "GitHub Account       : $(account_name)"
+  echo "Total Repositories  : $total"
+  echo "Public Repositories : $public"
+  echo "Private Repositories: $private"
+  echo "Archived Repos      : $archived"
+  echo "Forks               : $forks"
+  echo
+  echo "Activity"
+  echo "────────────────────────────────────"
+  echo "Active   < 90 days   : $active"
+  echo "Inactive 90-180 days : $inactive"
+  echo "Stale    180-365 days: $stale"
+  echo "Dormant  365+ days   : $dormant"
+  echo
+  echo "Recommendations"
+  echo "────────────────────────────────────"
+  echo "Archive Candidates  : $archive_count"
+  echo "Delete Review       : $delete_count"
+}
+
+parse_numbers() {
+  grep -oE '[0-9]+' <<< "$1" || true
+}
+
+review_repos() {
+  local scope json total page max_page input start end i repo
+
+  scope="$(choose_scope)"
+  json="$(fetch_repos "$scope")"
+  total="$(jq 'length' <<< "$json")"
+
+  (( total == 0 )) && {
+    echo "No repositories found."
+    return
+  }
+
+  page=1
+  max_page=$(( (total + PAGE_SIZE - 1) / PAGE_SIZE ))
+
+  while true; do
+    start=$(( (page - 1) * PAGE_SIZE ))
+
+    echo
+    echo "Review Repositories"
+    echo "────────────────────────────────────"
+    echo "Showing: $scope | Page $page of $max_page | Selected: $(selected_count)"
+    echo
+
+    jq -r --argjson start "$start" --argjson size "$PAGE_SIZE" '
+      .[$start:($start+$size)]
+      | to_entries[]
+      | [
+          (.key + 1),
+          .value.nameWithOwner,
+          .value.visibility,
+          .value.isArchived,
+          .value.isFork,
+          .value.updatedAt
+        ]
+      | @tsv
+    ' <<< "$json" | while IFS=$'\t' read -r idx name visibility archived fork updated; do
+      absolute=$(( start + idx ))
+      days="$(days_old "$updated")"
+      rec="$(recommendation "$archived" "$fork" "$days")"
+      marker=" "
+
+      grep -Fxq "$name" "$SELECTION_FILE" && marker="✓"
+
+      printf "%2s) [%s] %-45s %-8s %4sd  %s\n" \
+        "$absolute" "$marker" "$name" "${visibility,,}" "$days" "$rec"
+    done
+
+    echo
+    echo "Enter repo numbers to toggle selection."
+    echo "Example: 1 3 7"
+    echo
+    echo "A) Select all on page"
+    echo "N) Next page"
+    echo "P) Previous page"
+    echo "C) Clear selected"
+    echo "B) Back"
+    echo
+
+    read -rp "Choice: " input
+
+    case "${input,,}" in
+      a|all)
+        end=$(( start + PAGE_SIZE ))
+        (( end > total )) && end="$total"
+
+        for (( i=start; i<end; i++ )); do
+          repo="$(jq -r ".[$i].nameWithOwner" <<< "$json")"
+          add_selection "$repo"
+        done
+
+        echo "Selected all repos on this page."
         ;;
-      --visibility|--visiblity)
-        VISIBILITY="${2:-}"
-        shift 2
+      n|next)
+        (( page < max_page )) && page=$((page+1)) || echo "Already on last page."
         ;;
-      --file)
-        OUTPUT_FILE="${2:-}"
-        shift 2
+      p|prev|previous)
+        (( page > 1 )) && page=$((page-1)) || echo "Already on first page."
         ;;
-      --report)
-        REPORT_FILE="${2:-}"
-        shift 2
+      c|clear)
+        clear_selection
+        echo "Selection cleared."
         ;;
-      --skip-file)
-        SKIP_FILE="${2:-}"
-        shift 2
+      b|back)
+        return
         ;;
-      --older-than-days)
-        OLDER_THAN_DAYS="${2:-}"
-        shift 2
-        ;;
-      --no-forks)
-        NO_FORKS=true
-        shift
-        ;;
-      --no-archived)
-        NO_ARCHIVED=true
-        shift
-        ;;
-      --show-repos)
-        SHOW_REPOS=true
-        shift
-        ;;
-      --dry-run)
-        DRY_RUN=true
-        shift
-        ;;
-      --yes)
-        YES=true
-        DRY_RUN=false
-        shift
+      "")
         ;;
       *)
-        echo "Unknown option: $1"
-        usage
-        exit 1
+        while IFS= read -r n; do
+          if [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 && n <= total )); then
+            repo="$(jq -r ".[$((n-1))].nameWithOwner" <<< "$json")"
+
+            if grep -Fxq "$repo" "$SELECTION_FILE"; then
+              remove_selection "$repo"
+              echo "Removed: $repo"
+            else
+              add_selection "$repo"
+              echo "Selected: $repo"
+            fi
+          fi
+        done < <(parse_numbers "$input")
         ;;
     esac
   done
 }
 
-validate_visibility() {
-  case "$VISIBILITY" in
-    public|private|internal) ;;
-    *)
-      echo "Error: --visibility must be public, private, or internal."
-      exit 1
-      ;;
-  esac
-}
+archive_selected() {
+  ensure_dirs
 
-repo_owner_arg() {
-  if [[ -n "$OWNER" ]]; then
-    echo "$OWNER"
-  fi
-}
-
-fetch_repos_json() {
-  local owner_arg
-  owner_arg="$(repo_owner_arg)"
-
-  if [[ -n "$owner_arg" ]]; then
-    gh repo list "$owner_arg" \
-      --visibility "$VISIBILITY" \
-      --limit 9999 \
-      --json name,nameWithOwner,isFork,isArchived,updatedAt,visibility,url
-  else
-    gh repo list \
-      --visibility "$VISIBILITY" \
-      --limit 9999 \
-      --json name,nameWithOwner,isFork,isArchived,updatedAt,visibility,url
-  fi
-}
-
-filter_repos() {
-  local jq_filter='.'
-
-  if [[ "$NO_FORKS" == true ]]; then
-    jq_filter="$jq_filter | map(select(.isFork == false))"
-  fi
-
-  if [[ "$NO_ARCHIVED" == true ]]; then
-    jq_filter="$jq_filter | map(select(.isArchived == false))"
-  fi
-
-  if [[ -n "$OLDER_THAN_DAYS" ]]; then
-    local cutoff
-    cutoff="$(date -u -d "$OLDER_THAN_DAYS days ago" +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u -v-"$OLDER_THAN_DAYS"d +"%Y-%m-%dT%H:%M:%SZ")"
-    jq_filter="$jq_filter | map(select(.updatedAt < \"$cutoff\"))"
-  fi
-
-  jq "$jq_filter"
-}
-
-is_skipped() {
-  local repo="$1"
-
-  if [[ -z "$SKIP_FILE" || ! -f "$SKIP_FILE" ]]; then
-    return 1
-  fi
-
-  local repo_short
-  repo_short="$(basename "$repo")"
-
-  grep -Fxq "$repo" "$SKIP_FILE" || grep -Fxq "$repo_short" "$SKIP_FILE"
-}
-
-normalize_repo_name() {
-  local repo="$1"
-
-  if [[ "$repo" == */* ]]; then
-    echo "$repo"
-  elif [[ -n "$OWNER" ]]; then
-    echo "$OWNER/$repo"
-  else
-    echo "$repo"
-  fi
-}
-
-audit_repos() {
-  local json
-  json="$(fetch_repos_json | filter_repos)"
-
-  echo "$APP_NAME Repository Audit"
-  echo "=========================="
-  [[ -n "$OWNER" ]] && echo "Owner: $OWNER"
-  echo "Visibility: $VISIBILITY"
   echo
+  echo "Archive Repositories"
+  echo "────────────────────────────────────"
 
-  echo "$json" | jq -r '
-    "Total Repositories: " + (length|tostring),
-    "Active Repositories: " + ([.[] | select(.isArchived == false)] | length | tostring),
-    "Archived Repositories: " + ([.[] | select(.isArchived == true)] | length | tostring),
-    "Fork Repositories: " + ([.[] | select(.isFork == true)] | length | tostring)
-  '
-
-  if [[ "$SHOW_REPOS" == true ]]; then
-    echo
-    echo "Repositories"
-    echo "------------"
-    echo "$json" | jq -r '.[] | "- " + .nameWithOwner + " [" + .visibility + "]" + (if .isArchived then " archived" else "" end) + (if .isFork then " fork" else "" end)'
-  fi
-}
-
-export_repos() {
-  local json
-  json="$(fetch_repos_json | filter_repos)"
-
-  {
-    echo "name,nameWithOwner,visibility,isFork,isArchived,updatedAt,url"
-    echo "$json" | jq -r '.[] | [
-      .name,
-      .nameWithOwner,
-      .visibility,
-      .isFork,
-      .isArchived,
-      .updatedAt,
-      .url
-    ] | @csv'
-  } > "$REPORT_FILE"
-
-  echo "$APP_NAME CSV report created: $REPORT_FILE"
-}
-
-list_repos() {
-  local json
-  json="$(fetch_repos_json | filter_repos)"
-
-  echo "$json" | jq -r '.[].nameWithOwner' > "$OUTPUT_FILE"
-
-  echo "$APP_NAME repository list created: $OUTPUT_FILE"
-  echo "Review before making changes:"
-  echo "  nano $OUTPUT_FILE"
-}
-
-run_repo_action() {
-  local action="$1"
-  local repo_file="$OUTPUT_FILE"
-
-  if [[ ! -f "$repo_file" ]]; then
-    echo "Error: Repository list file not found: $repo_file"
-    exit 1
+  if [[ ! -s "$SELECTION_FILE" ]]; then
+    echo "No repositories selected."
+    echo "Use Review / Select first to choose repositories."
+    return
   fi
 
-  if [[ "$DRY_RUN" == true ]]; then
-    echo "DRY RUN enabled. No changes will be made."
-  elif [[ "$YES" != true ]]; then
-    echo "Error: lifecycle actions require --yes."
-    exit 1
-  fi
+  show_selection
+  echo
+  read -rp "Archive selected repositories? y/N: " confirm
 
-  while IFS= read -r repo || [[ -n "$repo" ]]; do
+  [[ "${confirm,,}" != "y" && "${confirm,,}" != "yes" ]] && {
+    echo "Archive cancelled."
+    return
+  }
+
+  while IFS= read -r repo; do
     [[ -z "$repo" ]] && continue
-    [[ "$repo" =~ ^# ]] && continue
-
-    local normalized
-    normalized="$(normalize_repo_name "$repo")"
-
-    if is_skipped "$normalized"; then
-      echo "Skipping protected repository: $normalized"
-      continue
-    fi
-
-    if [[ "$DRY_RUN" == true ]]; then
-      echo "[DRY RUN] Would $action repository: $normalized"
-      continue
-    fi
-
-    case "$action" in
-      archive)
-        gh repo archive "$normalized" --yes
-        ;;
-      unarchive)
-        gh repo unarchive "$normalized" --yes
-        ;;
-      delete)
-        gh repo delete "$normalized" --yes
-        ;;
-      *)
-        echo "Invalid action: $action"
-        exit 1
-        ;;
-    esac
-
-    echo "Completed $action: $normalized"
-  done < "$repo_file"
+    gh repo archive "$repo" --yes || true
+    echo "Archived: $repo"
+  done < "$SELECTION_FILE"
 }
 
-doctor() {
-  echo "$APP_NAME Doctor"
-  echo "=============="
-
-  if command -v gh >/dev/null 2>&1; then
-    echo "✓ GitHub CLI installed: $(gh --version | head -n 1)"
-  else
-    echo "✗ GitHub CLI missing"
-  fi
-
-  if command -v jq >/dev/null 2>&1; then
-    echo "✓ jq installed: $(jq --version)"
-  else
-    echo "✗ jq missing"
-  fi
-
-  if command -v git >/dev/null 2>&1; then
-    echo "✓ git installed: $(git --version)"
-  else
-    echo "✗ git missing"
-  fi
-
-  if gh auth status >/dev/null 2>&1; then
-    echo "✓ GitHub authentication active"
-  else
-    echo "✗ GitHub authentication not active"
-  fi
+unarchive_selected() {
+  ensure_dirs
 
   echo
-  echo "For delete support, run:"
-  echo "  gh auth refresh -h github.com -s delete_repo"
+  echo "Unarchive Repositories"
+  echo "────────────────────────────────────"
+
+  if [[ ! -s "$SELECTION_FILE" ]]; then
+    echo "No repositories selected."
+    echo "Use Review / Select first and choose Archived to select archived repositories."
+    return
+  fi
+
+  show_selection
+  echo
+  read -rp "Unarchive selected repositories? y/N: " confirm
+
+  [[ "${confirm,,}" != "y" && "${confirm,,}" != "yes" ]] && {
+    echo "Unarchive cancelled."
+    return
+  }
+
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    gh repo unarchive "$repo" --yes || true
+    echo "Unarchived: $repo"
+  done < "$SELECTION_FILE"
 }
 
-case "$COMMAND" in
-  help|--help|-h)
-    usage
-    exit 0
-    ;;
-  version|--version|-v)
-    echo "$APP_NAME v$VERSION"
-    exit 0
-    ;;
-esac
+delete_selected() {
+  ensure_dirs
 
+  echo
+  echo "Delete Repositories"
+  echo "────────────────────────────────────"
+
+  if [[ ! -s "$SELECTION_FILE" ]]; then
+    echo "No repositories selected."
+    echo "Use Review / Select first to choose repositories."
+    return
+  fi
+
+  echo "WARNING: Deleting a repository permanently removes:"
+  echo "  - Git history"
+  echo "  - Issues"
+  echo "  - Pull requests"
+  echo "  - GitHub Actions history"
+  echo "  - Releases"
+  echo "  - Wiki content"
+  echo "  - Repository activity"
+  echo
+  echo "This cannot be undone."
+  show_selection
+  echo
+
+  read -rp "Type DELETE to continue: " confirm
+  [[ "$confirm" != "DELETE" ]] && {
+    echo "Delete cancelled."
+    return
+  }
+
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    short="${repo##*/}"
+    read -rp "Type '$short' to delete $repo: " typed
+
+    if [[ "$typed" == "$short" ]]; then
+      gh repo delete "$repo" --yes
+      echo "Deleted: $repo"
+    else
+      echo "Skipped: $repo"
+    fi
+  done < "$SELECTION_FILE"
+}
+
+export_selected() {
+  ensure_dirs
+
+  if [[ ! -s "$SELECTION_FILE" ]]; then
+    echo "No repositories selected."
+    return
+  fi
+
+  local file
+  file="$REPORT_DIR/gitledger-selected-$(date +%Y%m%d-%H%M%S).txt"
+
+  cp "$SELECTION_FILE" "$file"
+  echo "Selected repository list created: $file"
+}
+
+export_report() {
+  local choice json type file
+
+  echo
+  echo "Export Report"
+  echo "────────────────────────────────────"
+  echo "1. Full portfolio"
+  echo "2. Public only"
+  echo "3. Private only"
+  echo "4. Archived only"
+  echo "5. Selected list"
+  echo
+  read -rp "Selection [1]: " choice
+
+  ensure_dirs
+
+  case "$choice" in
+    2) type="public"; json="$(fetch_repos public)" ;;
+    3) type="private"; json="$(fetch_repos private)" ;;
+    4) type="archived"; json="$(fetch_repos archived)" ;;
+    5) export_selected; return ;;
+    *) type="portfolio"; json="$(fetch_repos all)" ;;
+  esac
+
+  file="$REPORT_DIR/gitledger-$type-$(date +%Y%m%d-%H%M%S).csv"
+
+  echo "name,visibility,fork,archived,last_activity_days,updated_at,url,recommendation" > "$file"
+
+  while IFS=$'\t' read -r repo visibility archived fork updated url; do
+    days="$(days_old "$updated")"
+    rec="$(recommendation "$archived" "$fork" "$days")"
+
+    printf '"%s","%s","%s","%s","%s","%s","%s","%s"\n' \
+      "$repo" \
+      "${visibility,,}" \
+      "$(yes_no "$fork")" \
+      "$(yes_no "$archived")" \
+      "$days" \
+      "$updated" \
+      "$url" \
+      "$rec" >> "$file"
+  done < <(jq -r '.[] | [.nameWithOwner,.visibility,.isArchived,.isFork,.updatedAt,.url] | @tsv' <<< "$json")
+
+  echo "Report created: $file"
+}
+
+main_menu() {
+  while true; do
+    ensure_dirs
+
+    echo
+    echo "1. Summary"
+    echo "2. Review / Select"
+    echo "3. Archive Selected"
+    echo "4. Unarchive Selected"
+    echo "5. Delete Selected"
+    echo "6. Export"
+    echo "7. View Selected"
+    echo "8. Clear Selected"
+    echo "9. Exit"
+    echo
+
+    read -rp "Selection: " choice
+
+    case "${choice,,}" in
+      1|summary) summary ;;
+      2|review|select) review_repos ;;
+      3|archive) archive_selected ;;
+      4|unarchive) unarchive_selected ;;
+      5|delete) delete_selected ;;
+      6|export) export_report ;;
+      7|selected|view) show_selection ;;
+      8|clear) clear_selection; echo "Selection cleared." ;;
+      9|exit|quit|q) exit 0 ;;
+      "") ;;
+      *) echo "Invalid selection." ;;
+    esac
+  done
+}
+
+ensure_dirs
+banner
 require_tools
-parse_args "$@"
-validate_visibility
-
-case "$COMMAND" in
-  audit)
-    audit_repos
-    ;;
-  export)
-    export_repos
-    ;;
-  list)
-    list_repos
-    ;;
-  archive)
-    run_repo_action archive
-    ;;
-  unarchive)
-    run_repo_action unarchive
-    ;;
-  delete)
-    run_repo_action delete
-    ;;
-  verify)
-    audit_repos
-    ;;
-  doctor)
-    doctor
-    ;;
-  *)
-    echo "Unknown command: $COMMAND"
-    usage
-    exit 1
-    ;;
-esac
+main_menu
