@@ -1,0 +1,55 @@
+name: GitLedger CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+
+  push:
+    branches:
+      - dev
+
+jobs:
+
+  shellcheck:
+    name: Bash Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Validate Bash Script
+        run: |
+          shellcheck gitledger
+
+  powershell:
+    name: PowerShell Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PowerShell Syntax Validation
+        shell: pwsh
+        run: |
+          $errors = $null
+          $tokens = $null
+
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "GitLedger.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+
+          if ($errors.Count -gt 0) {
+            $errors
+            exit 1
+          }
+
+          Write-Host "PowerShell validation passed."
